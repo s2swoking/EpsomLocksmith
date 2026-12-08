@@ -27,7 +27,7 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape') clos
 window.matchMedia('(min-width: 801px)').addEventListener('change', event => { if (event.matches) closeMenu(); });
 
 const phoneLink = document.querySelector('.contact-phone');
-if (business.phone) {
+if (phoneLink && business.phone) {
   const digits = business.phone.replace(/[^+\d]/g, '');
   const dialNumber = digits;
   phoneLink.href = 'tel:' + dialNumber;
@@ -36,7 +36,7 @@ if (business.phone) {
   phoneLink.setAttribute('aria-label', `Call ${business.name} on ${business.phone}`);
   document.querySelectorAll('[data-call-link]').forEach(link => { link.href = 'tel:' + dialNumber; });
   document.querySelector('.contact-status').textContent = 'Call for a quote and current arrival estimate.';
-} else {
+} else if (phoneLink) {
   phoneLink.addEventListener('click', event => event.preventDefault());
 }
 

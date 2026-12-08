@@ -1,0 +1,48 @@
+'use strict';
+
+const workGrid = document.querySelector('.work-grid');
+const workDialog = document.querySelector('.work-dialog');
+const enlargedPhoto = workDialog.querySelector('img');
+const closePhoto = workDialog.querySelector('button');
+let openedPhoto;
+
+if (typeof workDialog.showModal === 'function') {
+  workGrid.addEventListener('click', event => {
+    const photo = event.target.closest('.work-photo');
+    if (!photo || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+
+    event.preventDefault();
+    openedPhoto = photo;
+    enlargedPhoto.alt = photo.querySelector('img').alt;
+    enlargedPhoto.src = photo.href;
+    workDialog.showModal();
+  });
+
+  closePhoto.addEventListener('click', () => workDialog.close());
+  workDialog.addEventListener('click', event => {
+    if (event.target === workDialog) workDialog.close();
+  });
+  workDialog.addEventListener('close', () => {
+    enlargedPhoto.removeAttribute('src');
+    openedPhoto.focus({ preventScroll: true });
+  });
+}
+
+if (
+  workGrid.hasAttribute('data-reveal') &&
+  'IntersectionObserver' in window &&
+  window.matchMedia('(prefers-reduced-motion: no-preference)').matches
+) {
+  const observer = new IntersectionObserver((entries, observer) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.classList.remove('is-awaiting-reveal');
+      observer.unobserve(entry.target);
+    }
+  }, { threshold: 0.12 });
+
+  for (const photo of workGrid.querySelectorAll('.work-photo')) {
+    photo.classList.add('is-awaiting-reveal');
+    observer.observe(photo);
+  }
+}
