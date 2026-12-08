@@ -6,8 +6,8 @@ const root=resolve('dist'), origin='https://epsomlocksmiths.co.uk';
 const files=['index.html',...readdirSync(root,{withFileTypes:true}).filter(d=>d.isDirectory()&&existsSync(resolve(root,d.name,'index.html'))).map(d=>d.name+'/index.html')];
 const pages=files.map(file=>({file,text:readFileSync(resolve(root,file),'utf8'),url:origin+(file==='index.html'?'/':'/'+file.replace('index.html',''))}));
 const textOf=(html,tag)=>[...html.matchAll(new RegExp(`<${tag}(?: [^>]*)?>([\\s\\S]*?)</${tag}>`,'g'))].map(m=>m[1].replace(/<[^>]*>/g,''));
-test('13 indexable pages have unique metadata, one h1 and matching canonical/social URLs',()=>{
- assert.equal(pages.length,13);
+test('14 indexable pages have unique metadata, one h1 and matching canonical/social URLs',()=>{
+ assert.equal(pages.length,14);
  const titles=[],descriptions=[];
  for(const p of pages){
   titles.push(textOf(p.text,'title')[0]);
@@ -17,7 +17,7 @@ test('13 indexable pages have unique metadata, one h1 and matching canonical/soc
   assert.equal(p.text.match(/property="og:url" content="([^"]+)"/)[1],p.url);
   assert.ok(!/bitcoin/i.test(p.text));
  }
- assert.equal(new Set(titles).size,13);assert.equal(new Set(descriptions).size,13);
+ assert.equal(new Set(titles).size,pages.length);assert.equal(new Set(descriptions).size,pages.length);
 });
 test('sitemap contains exactly the public pages, excluding staff and tracking',()=>{
  const urls=[...readFileSync(resolve(root,'sitemap.xml'),'utf8').matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1]);
@@ -29,14 +29,16 @@ test('every internal page link and fragment resolves, including nested-page navi
   const url=new URL(href,p.url);
   if(/\.(css|woff2|svg)$/.test(url.pathname))continue;
   const target=url.pathname==='/'?'index.html':url.pathname.replace(/^\//,'').replace(/\/$/,'/index.html');
-  const found=pages.find(x=>x.file===target);assert.ok(found,`${p.file}: ${href}`);
+  const found=pages.find(x=>x.file===target);
+  if(!found&&!url.hash&&/\.jpeg$/.test(target)&&existsSync(resolve(root,target)))continue;
+  assert.ok(found,`${p.file}: ${href}`);
   if(url.hash)assert.ok(found.text.includes(`id="${url.hash.slice(1)}"`),`${p.file}: ${href}`);
  }
 });
 test('structured data is valid, breadcrumbs match pages, FAQ answers match visible text',()=>{
  for(const p of pages){
   const graph=JSON.parse(p.text.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])['@graph'];
-  const web=graph.find(n=>['WebPage','FAQPage'].includes(n['@type']));assert.equal(web.url,p.url);
+  const web=graph.find(n=>['WebPage','FAQPage','CollectionPage'].includes(n['@type']));assert.equal(web.url,p.url);
   if(p.file!=='index.html'){
    const crumbs=graph.find(n=>n['@type']==='BreadcrumbList').itemListElement;
    assert.equal(crumbs.at(-1).item,p.url);assert.match(p.text,/aria-label="Breadcrumb"/);
@@ -63,7 +65,7 @@ test('all public phone links and business schema use the confirmed business numb
 });
 
 test('header and footer directly link to every service and area on all public pages',()=>{
- const targets=pages.filter(p=>!['index.html','faq/index.html'].includes(p.file)).map(p=>'/'+p.file.replace('index.html',''));
+ const targets=pages.filter(p=>!['index.html','faq/index.html','our-work/index.html'].includes(p.file)).map(p=>'/'+p.file.replace('index.html',''));
  for(const p of pages){
   const desktop=p.text.match(/<nav class="desktop-nav"[\s\S]*?<\/nav>/)[0];
   const mobile=p.text.match(/<nav id="mobile-nav"[\s\S]*?<\/nav>/)[0];
