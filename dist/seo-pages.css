@@ -15,6 +15,7 @@
 .home-page .footer-directory{display:grid;grid-template-columns:2fr 1fr 1fr;gap:36px;padding-bottom:34px;margin-bottom:26px;border-bottom:1px solid #496054}
 .home-page .footer-directory h2{font-family:var(--font-body);font-size:16px;font-weight:700;color:#fffdf8;margin-bottom:14px;line-height:1.5}
 .home-page .footer-directory a{display:block;font-size:14px;line-height:1.6;padding:8px 0;color:#c7d2cb}
+.home-page .footer-directory a[href^="mailto:"]{overflow-wrap:anywhere}
 .home-page .footer-directory a:hover{text-decoration:underline;text-underline-offset:4px}
 @media(max-width:1000px) and (min-width:801px){.home-page .desktop-nav{gap:14px}}
 @media(max-width:800px){.mobile-nav{max-height:calc(100dvh - 110px);overflow-y:auto}.mobile-nav .nav-panel{position:static;width:100%;padding:0 16px;border:0;border-left:2px solid #c59b4b;box-shadow:none;border-radius:0;margin-bottom:12px}.mobile-nav .nav-group summary{font-weight:600;justify-content:space-between}.home-page .footer-directory{grid-template-columns:1fr 1fr}.footer-directory nav:first-child{grid-column:1/-1}}
