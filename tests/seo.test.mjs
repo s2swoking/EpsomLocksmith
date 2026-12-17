@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {checkRobots, sitemapPages} from '../scripts/check-live-seo.mjs';
 const root=resolve('dist'), origin='https://epsomlocksmiths.co.uk';
 const files=['index.html',...readdirSync(root,{withFileTypes:true}).filter(d=>d.isDirectory()&&existsSync(resolve(root,d.name,'index.html'))).map(d=>d.name+'/index.html')];
 const pages=files.map(file=>({file,text:readFileSync(resolve(root,file),'utf8'),url:origin+(file==='index.html'?'/':'/'+file.replace('index.html',''))}));
@@ -20,8 +21,17 @@ test('14 indexable pages have unique metadata, one h1 and matching canonical/soc
  assert.equal(new Set(titles).size,pages.length);assert.equal(new Set(descriptions).size,pages.length);
 });
 test('sitemap contains exactly the public pages, excluding staff and tracking',()=>{
- const urls=[...readFileSync(resolve(root,'sitemap.xml'),'utf8').matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1]);
+ const urls=sitemapPages(readFileSync(resolve(root,'sitemap.xml'),'utf8'));
  assert.deepEqual(urls.sort(),pages.map(p=>p.url).sort());
+});
+test('robots allows search crawlers on every sitemap page and detects a bot-specific block',()=>{
+ const robots=readFileSync(resolve(root,'robots.txt'),'utf8');
+ const urls=pages.map(page=>page.url);
+ checkRobots(robots,urls);
+ assert.throws(
+  ()=>checkRobots(robots+'\nUser-agent: OAI-SearchBot\nDisallow: /locksmith-*/\n',urls),
+  /OAI-SearchBot is blocked from/
+ );
 });
 test('every internal page link and fragment resolves, including nested-page navigation',()=>{
  for(const p of pages)for(const [,href] of p.text.matchAll(/href="([^"]*)"/g)){
@@ -52,12 +62,15 @@ test('area pages are distinct compact local content with relevant service links'
  for(const p of pages.filter(p=>p.text.includes('£')))assert.ok(p.text.includes('confirms the price before work starts'));
 });
 
-test('all public phone links and business schema use the confirmed business number',()=>{
+test('all public pages describe the same locksmith business and use its confirmed phone number',()=>{
  for(const p of pages){
   assert.ok(p.text.includes('0203 7720564'),p.file);
   for(const [,number] of p.text.matchAll(/href="tel:([^"]+)"/g))assert.equal(number,'02037720564',p.file);
   const graph=JSON.parse(p.text.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])['@graph'];
-  assert.equal(graph.find(n=>n['@id']===origin+'/#business').telephone,'+442037720564');
+  const business=graph.find(n=>n['@id']===origin+'/#business');
+  assert.equal(business['@type'],'Locksmith',p.file);
+  assert.equal(business.url,origin+'/',p.file);
+  assert.equal(business.telephone,'+442037720564',p.file);
   assert.ok(!/02045058291|020 4505 8291|442045058291/.test(p.text),p.file);
  }
  assert.match(readFileSync(resolve(root,'app.js'),'utf8'),/phone: '0203 7720564'/);

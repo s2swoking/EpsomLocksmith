@@ -1,6 +1,18 @@
 /* Homepage layout refinements; text styles live in font-system.css. */
 .home-page .hero h1{max-width:54%;margin:54px 0 0;z-index:3}
 .home-page .hero h1 em{display:inline-block;color:#957638;padding:0 .09em .08em 0}
+.home-page .hero-heading-area {
+  display: block;
+  margin-top: .2em;
+  font-size: clamp(26px, 3.5vw, 44px);
+  line-height: 1.1;
+  letter-spacing: -.045em;
+}
+.home-page .hero-description { max-width: 550px; }
+@media (max-width: 360px) {
+  .home-page .hero-actions .button-lime { white-space: nowrap; }
+  .home-page .hero-actions .button-lime svg { display: none; }
+}
 .home-page .section-heading{margin-bottom:32px;gap:48px}
 .home-page .section-heading>p{max-width:325px}
 .home-page .section-heading .eyebrow{margin-bottom:15px}
