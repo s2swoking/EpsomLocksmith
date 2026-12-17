@@ -28,8 +28,9 @@ if (typeof workDialog.showModal === 'function') {
   });
 }
 
+const revealItems = document.querySelectorAll('.work-grid[data-reveal] .work-photo, .assistant-card');
 if (
-  workGrid.hasAttribute('data-reveal') &&
+  revealItems.length &&
   'IntersectionObserver' in window &&
   window.matchMedia('(prefers-reduced-motion: no-preference)').matches
 ) {
@@ -41,8 +42,8 @@ if (
     }
   }, { threshold: 0.12 });
 
-  for (const photo of workGrid.querySelectorAll('.work-photo')) {
-    photo.classList.add('is-awaiting-reveal');
-    observer.observe(photo);
+  for (const item of revealItems) {
+    item.classList.add('is-awaiting-reveal');
+    observer.observe(item);
   }
 }
