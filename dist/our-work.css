@@ -36,11 +36,21 @@
 .work-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
   gap: clamp(12px, 2vw, 24px);
 }
 
 .work-grid.work-grid--recent {
   grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.work-item { margin: 0; }
+
+.work-item figcaption {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 700;
 }
 
 .work-photo {
@@ -159,7 +169,7 @@ body:has(.work-dialog[open]) {
     scrollbar-color: #a4a99d transparent;
   }
 
-  .work-grid--recent .work-photo {
+  .work-grid--recent .work-item {
     scroll-snap-align: start;
   }
 

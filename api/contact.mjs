@@ -5,6 +5,7 @@ import { gmailConfiguration, notifyEnquiry } from '../lib/enquiry-mail.mjs';
 const MAX_FILE_BYTES = 3_000_000;
 const MAX_REQUEST_BYTES = 3_100_000;
 const PHONE = '0203 7720564';
+const UUID_V4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const SERVICES = new Set([
   'Lock replacement or repair',
   'Car locks or replacement keys',
@@ -27,10 +28,74 @@ const FILE_TYPES = {
 };
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
-function json(status, data) {
-  return Response.json(data, { status, headers: {
-    'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-  } });
+const RESPONSE_HEADERS = {
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+};
+
+function json(status, data, headers = RESPONSE_HEADERS) {
+  return Response.json(data, { status, headers });
+}
+
+function acceptsHtml(request) {
+  const accept = request.headers.get('accept') || '';
+  return accept.split(',').some(entry => {
+    const [type, ...parameters] = entry.toLowerCase().split(';').map(part => part.trim());
+    const quality = parameters.find(part => part.startsWith('q='));
+    return type === 'text/html' && (!quality || Number(quality.slice(2)) > 0);
+  });
+}
+
+function htmlResult(status, data, headers) {
+  const title = data.sent ? 'Enquiry received' : 'Enquiry could not be sent';
+  const message = data.sent
+    ? 'Thank you. We’ll get back to you using the contact details you provided.'
+    : data.error.replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[char]);
+  return new Response(`<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title} | Epsom Local Locksmith</title>
+<style>
+  body { background: #f8f5ed; color: #1b342b; font: 1rem/1.55 system-ui, sans-serif; margin: 0; }
+  main { margin: auto; max-width: 35rem; padding: 3rem 1.25rem; }
+  a { color: inherit; text-underline-offset: .2em; }
+</style>
+</head>
+<body>
+<main>
+  <p>Epsom Local Locksmith</p>
+  <h1>${title}</h1>
+  <p>${message}</p>
+  <p><a href="/#enquiry">Back to the enquiry form</a></p>
+  <p><a href="tel:02037720564">Call ${PHONE}</a></p>
+</main>
+</body>
+</html>`, {
+    status,
+    headers: {
+      ...headers,
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+      'Referrer-Policy': 'no-referrer',
+      'X-Robots-Tag': 'noindex',
+    },
+  });
+}
+
+function nativeRequestId(key, clientHash, requestHash) {
+  // Keep identical native resubmissions idempotent within the same hourly window.
+  const hour = Math.floor(Date.now() / 3_600_000);
+  const bytes = createHmac('sha256', key)
+    .update(`native-enquiry:${hour}:${clientHash}:${requestHash}`)
+    .digest().subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x80;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 
 function acceptedOrigin(origin) {
@@ -55,66 +120,73 @@ export async function GET() {
 }
 
 export async function POST(request) {
+  const native = acceptsHtml(request);
+  const headers = { ...RESPONSE_HEADERS, Vary: 'Accept' };
+  const reply = (status, data) => native ? htmlResult(status, data, headers) : json(status, data, headers);
   const origin = request.headers.get('origin');
-  if (!acceptedOrigin(origin)) return json(403, { error: 'Please send your enquiry from our website.' });
+  if (!acceptedOrigin(origin)) return reply(403, { error: 'Please send your enquiry from our website.' });
   const config = databaseConfiguration();
-  if (!config) return json(503, { error: 'Online enquiries are temporarily unavailable. Please call ' + PHONE + '.' });
+  if (!config) return reply(503, { error: 'Online enquiries are temporarily unavailable. Please call ' + PHONE + '.' });
   const contentType = request.headers.get('content-type') || '';
-  if (!contentType.toLowerCase().startsWith('multipart/form-data;')) return json(415, { error: 'Please use the website enquiry form.' });
-  if (Number(request.headers.get('content-length')) > MAX_REQUEST_BYTES) return json(413, { error: 'Please choose an attachment no larger than 3 MB.' });
+  if (!contentType.toLowerCase().startsWith('multipart/form-data;')) return reply(415, { error: 'Please use the website enquiry form.' });
+  if (Number(request.headers.get('content-length')) > MAX_REQUEST_BYTES) return reply(413, { error: 'Please choose an attachment no larger than 3 MB.' });
 
   let data;
   try {
     const body = await request.arrayBuffer();
-    if (body.byteLength > MAX_REQUEST_BYTES) return json(413, { error: 'Please choose an attachment no larger than 3 MB.' });
+    if (body.byteLength > MAX_REQUEST_BYTES) return reply(413, { error: 'Please choose an attachment no larger than 3 MB.' });
     data = await new Response(body, { headers: { 'Content-Type': contentType } }).formData();
   } catch {
-    return json(400, { error: 'The form could not be read. Please try again.' });
+    return reply(400, { error: 'The form could not be read. Please try again.' });
   }
-  if (data.get('website')) return json(400, { error: 'The enquiry could not be sent. Please call ' + PHONE + '.' });
-  const requestId = data.get('requestId');
-  if (typeof requestId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestId)) return json(400, { error: 'Please refresh the page and try again.' });
+  if (data.get('website')) return reply(400, { error: 'The enquiry could not be sent. Please call ' + PHONE + '.' });
+  const suppliedId = data.get('requestId');
+  if ((!native || suppliedId !== null) && (typeof suppliedId !== 'string' || !UUID_V4.test(suppliedId))) {
+    return reply(400, { error: 'Please refresh the page and try again.' });
+  }
   const fields = {};
   for (const [key, limit] of Object.entries({ name: 100, phone: 40, email: 254, postcode: 12, service: 100, message: 3000 })) {
     const raw = data.get(key);
-    if (typeof raw !== 'string' || !raw.trim() || raw.length > limit) return json(400, { error: 'Please complete all required fields within the displayed limits.' });
+    if (typeof raw !== 'string' || !raw.trim() || raw.length > limit) return reply(400, { error: 'Please complete all required fields within the displayed limits.' });
     fields[key] = raw.trim().replace(/\0/g, '');
     if (key !== 'message') fields[key] = fields[key].replace(/[\r\n]/g, ' ');
-    if (!fields[key].trim()) return json(400, { error: 'Please complete all required fields.' });
+    if (!fields[key].trim()) return reply(400, { error: 'Please complete all required fields.' });
   }
-  if (!EMAIL.test(fields.email)) return json(400, { error: 'Please enter a valid email address.' });
-  if (!SERVICES.has(fields.service)) return json(400, { error: 'Please choose one of the listed services.' });
+  if (!EMAIL.test(fields.email)) return reply(400, { error: 'Please enter a valid email address.' });
+  if (!SERVICES.has(fields.service)) return reply(400, { error: 'Please choose one of the listed services.' });
   fields.postcode = fields.postcode.toUpperCase();
 
   let upload = null;
   const attachment = data.get('attachment');
   if (attachment && typeof attachment !== 'string' && (attachment.name || attachment.size)) {
-    if (!attachment.size) return json(400, { error: 'The attachment is empty. Please choose another file.' });
-    if (attachment.size > MAX_FILE_BYTES) return json(413, { error: 'Please choose an attachment no larger than 3 MB.' });
+    if (!attachment.size) return reply(400, { error: 'The attachment is empty. Please choose another file.' });
+    if (attachment.size > MAX_FILE_BYTES) return reply(413, { error: 'Please choose an attachment no larger than 3 MB.' });
     const extension = attachment.name.split('.').pop()?.toLowerCase();
     const type = FILE_TYPES[extension];
-    if (!type || (attachment.type && attachment.type !== type)) return json(400, { error: 'Choose a JPG, PNG, WebP, MP4 or MOV file.' });
+    if (!type || (attachment.type && attachment.type !== type)) return reply(400, { error: 'Choose a JPG, PNG, WebP, MP4 or MOV file.' });
     const bytes = new Uint8Array(await attachment.arrayBuffer());
-    if (!validSignature(bytes, extension)) return json(400, { error: 'This attachment does not match its file type. Please choose another file.' });
+    if (!validSignature(bytes, extension)) return reply(400, { error: 'This attachment does not match its file type. Please choose another file.' });
     const filename = attachment.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100);
-    upload = { bytes, type, name: filename, path: requestId + '/' + filename, size: attachment.size };
+    upload = { bytes, type, name: filename, size: attachment.size };
   } else if (typeof attachment === 'string' && attachment) {
-    return json(400, { error: 'Please choose an attachment using the file picker.' });
+    return reply(400, { error: 'Please choose an attachment using the file picker.' });
   }
 
   const digest = createHash('sha256').update(JSON.stringify(fields));
   if (upload) digest.update(upload.name).update(upload.type).update(upload.bytes);
   const requestHash = digest.digest('hex');
   const ip = request.headers.get('x-vercel-forwarded-for') || request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  if (!ip) return json(400, { error: 'Please send your enquiry from our website.' });
+  if (!ip) return reply(400, { error: 'Please send your enquiry from our website.' });
   const clientHash = createHmac('sha256', config.key).update(ip).digest('hex');
+  const requestId = suppliedId ?? nativeRequestId(config.key, clientHash, requestHash);
+  if (upload) upload.path = requestId + '/' + upload.name;
   try {
     const record = await rpc(config, 'reserve_website_enquiry', {
       p_id: requestId, p_hash: requestHash, p_client_hash: clientHash, p_fields: fields,
       p_attachment: upload ? { path: upload.path, name: upload.name, type: upload.type, size: upload.size } : null,
     });
-    if (record.error === 'RATE_LIMIT') return json(429, { error: 'Please call ' + PHONE + ' if you need further help with your enquiry.' });
-    if (record.error === 'ID_CONFLICT') return json(409, { error: 'Your enquiry details changed. Please try sending again.', code: 'ID_CONFLICT' });
+    if (record.error === 'RATE_LIMIT') return reply(429, { error: 'Please call ' + PHONE + ' if you need further help with your enquiry.' });
+    if (record.error === 'ID_CONFLICT') return reply(409, { error: 'Your enquiry details changed. Please try sending again.', code: 'ID_CONFLICT' });
     if (record.id !== requestId) throw new Error('ENQUIRY_NOT_SAVED');
     if (upload && !record.attachment_ready) {
       await database(config, '/storage/v1/object/' + BUCKET + '/' + upload.path.split('/').map(encodeURIComponent).join('/'), {
@@ -123,10 +195,13 @@ export async function POST(request) {
       await updateEnquiry(config, requestId, { attachment_ready: true });
     }
     const notification = record.notification_status === 'sent' ? 'sent' : await notifyEnquiry(config, requestId, gmailConfiguration());
-    return json(200, { sent: true, reference: requestId, notification });
+    return reply(200, { sent: true, reference: requestId, notification });
   } catch {
     console.error('Enquiry could not be confirmed', { reference: requestId });
-    return json(502, { error: 'We could not confirm receipt. Your details are still here. Please try again or call ' + PHONE + '.', code: 'SAVE_UNCONFIRMED' });
+    const error = native
+      ? 'We could not confirm receipt. Please call ' + PHONE + ' before sending another enquiry.'
+      : 'We could not confirm receipt. Your details are still here. Please try again or call ' + PHONE + '.';
+    return reply(502, { error, code: 'SAVE_UNCONFIRMED' });
   }
 }
 

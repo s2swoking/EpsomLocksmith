@@ -13,10 +13,12 @@
   let ready = false;
   let sending = false;
   let requestId = null;
+  submit.disabled = true;
   form.addEventListener('input', () => { if (!sending) requestId = null; });
   form.addEventListener('change', () => { if (!sending) requestId = null; });
 
   function setStatus(message, state = '') {
+    status.hidden = false;
     status.textContent = message;
     status.dataset.state = state;
   }
@@ -40,6 +42,7 @@
   file.addEventListener('change', validateAttachment);
   remove.addEventListener('click', () => { file.value = ''; requestId = null; validateAttachment(); });
 
+  setStatus('Checking online enquiries…');
   fetch('/api/contact', { cache: 'no-store', signal: AbortSignal.timeout(8000) })
     .then(async response => {
       const result = await response.json();
@@ -67,7 +70,7 @@
     setStatus('Sending your enquiry. Please keep this page open.');
     try {
       const response = await fetch('/api/contact', {
-        method: 'POST', body: data, signal: AbortSignal.timeout(25000),
+        method: 'POST', headers: { Accept: 'application/json' }, body: data, signal: AbortSignal.timeout(25000),
       });
       const result = await response.json();
       if (response.status === 409) requestId = null;

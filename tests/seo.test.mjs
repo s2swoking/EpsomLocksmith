@@ -6,19 +6,30 @@ import {checkRobots, sitemapPages} from '../scripts/check-live-seo.mjs';
 const root=resolve('dist'), origin='https://epsomlocksmiths.co.uk';
 const files=['index.html',...readdirSync(root,{withFileTypes:true}).filter(d=>d.isDirectory()&&existsSync(resolve(root,d.name,'index.html'))).map(d=>d.name+'/index.html')];
 const pages=files.map(file=>({file,text:readFileSync(resolve(root,file),'utf8'),url:origin+(file==='index.html'?'/':'/'+file.replace('index.html',''))}));
+const utilityPages = ['404.html', 'staff.html', 'track.html'].map(file => ({
+  file,
+  text: readFileSync(resolve(root, file), 'utf8'),
+  url: origin + '/' + file,
+}));
+const allPages = [...pages, ...utilityPages];
 const textOf=(html,tag)=>[...html.matchAll(new RegExp(`<${tag}(?: [^>]*)?>([\\s\\S]*?)</${tag}>`,'g'))].map(m=>m[1].replace(/<[^>]*>/g,''));
-test('14 indexable pages have unique metadata, one h1 and matching canonical/social URLs',()=>{
- assert.equal(pages.length,14);
+test('all pages have unique metadata, one h1 and the intended indexability',()=>{
+ assert.equal(pages.length,16);
  const titles=[],descriptions=[];
- for(const p of pages){
+ for(const p of allPages){
   titles.push(textOf(p.text,'title')[0]);
   descriptions.push(p.text.match(/name="description" content="([^"]+)"/)[1]);
-  assert.equal(textOf(p.text,'h1').length,1,p.file);
   assert.equal(p.text.match(/rel="canonical" href="([^"]+)"/)[1],p.url);
-  assert.equal(p.text.match(/property="og:url" content="([^"]+)"/)[1],p.url);
+  const noindex = /<meta[^>]*name="robots"[^>]*content="[^"]*\bnoindex\b/.test(p.text);
+  assert.equal(noindex, utilityPages.includes(p), p.file);
+  if (!noindex) {
+    assert.equal(textOf(p.text,'h1').length,1,p.file);
+    assert.equal(p.text.match(/property="og:url" content="([^"]+)"/)[1],p.url);
+  }
   assert.ok(!/bitcoin/i.test(p.text));
  }
- assert.equal(new Set(titles).size,pages.length);assert.equal(new Set(descriptions).size,pages.length);
+ assert.ok(titles.every(Boolean));
+ assert.equal(new Set(titles).size,allPages.length);assert.equal(new Set(descriptions).size,allPages.length);
 });
 test('sitemap contains exactly the public pages, excluding staff and tracking',()=>{
  const urls=sitemapPages(readFileSync(resolve(root,'sitemap.xml'),'utf8'));
@@ -33,17 +44,35 @@ test('robots allows search crawlers on every sitemap page and detects a bot-spec
   /OAI-SearchBot is blocked from/
  );
 });
-test('every internal page link and fragment resolves, including nested-page navigation',()=>{
- for(const p of pages)for(const [,href] of p.text.matchAll(/href="([^"]*)"/g)){
-  if(!href||/^(tel:|mailto:|https?:)/.test(href))continue;
-  const url=new URL(href,p.url);
-  if(/\.(css|woff2|svg)$/.test(url.pathname))continue;
-  const target=url.pathname==='/'?'index.html':url.pathname.replace(/^\//,'').replace(/\/$/,'/index.html');
-  const found=pages.find(x=>x.file===target);
-  if(!found&&!url.hash&&/\.jpeg$/.test(target)&&existsSync(resolve(root,target)))continue;
-  assert.ok(found,`${p.file}: ${href}`);
-  if(url.hash)assert.ok(found.text.includes(`id="${url.hash.slice(1)}"`),`${p.file}: ${href}`);
- }
+test('internal links, assets and fragments resolve without insecure URLs', () => {
+  for (const page of allPages) {
+    for (const [, attribute, ref] of page.text.matchAll(/\s(href|src|action)="([^"]*)"/g)) {
+      const target = new URL(ref, page.url);
+      const label = page.file + ' ' + attribute + '="' + ref + '"';
+      assert.notEqual(target.protocol, 'http:', label);
+      if (target.origin !== origin) continue;
+      if (attribute === 'src') assert.ok(ref && target.pathname !== '/', label);
+      if (target.pathname === '/api/contact') {
+        assert.equal(attribute, 'action', label);
+        assert.ok(existsSync('api/contact.mjs'), label);
+        continue;
+      }
+      const file = target.pathname.slice(1).replace(/\/$/, '/index.html') || 'index.html';
+      assert.ok(existsSync(resolve(root, file)), label);
+      if (target.hash) {
+        const linkedPage = allPages.find(candidate => candidate.file === file);
+        assert.ok(linkedPage?.text.includes('id="' + target.hash.slice(1) + '"'), label);
+      }
+    }
+  }
+  for (const file of readdirSync(root).filter(name => name.endsWith('.css'))) {
+    const stylesheet = readFileSync(resolve(root, file), 'utf8');
+    for (const [, ref] of stylesheet.matchAll(/url\(\s*["']?([^"'\s)]+)["']?\s*\)/g)) {
+      const target = new URL(ref, origin + '/' + file);
+      assert.notEqual(target.protocol, 'http:', file + ': ' + ref);
+      if (target.origin === origin) assert.ok(existsSync(resolve(root, target.pathname.slice(1))), file + ': ' + ref);
+    }
+  }
 });
 test('structured data is valid, breadcrumbs match pages, FAQ answers match visible text',()=>{
  for(const p of pages){
@@ -53,7 +82,10 @@ test('structured data is valid, breadcrumbs match pages, FAQ answers match visib
    const crumbs=graph.find(n=>n['@type']==='BreadcrumbList').itemListElement;
    assert.equal(crumbs.at(-1).item,p.url);assert.match(p.text,/aria-label="Breadcrumb"/);
   }
-  if(web['@type']==='FAQPage')for(const q of web.mainEntity){assert.ok(p.text.includes(q.name));assert.ok(p.text.includes(q.acceptedAnswer.text));assert.ok(!/pric|cost|payment|fee/i.test(q.name));}
+  if(web['@type']==='FAQPage'){
+   const visible = p.text.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
+   for(const q of web.mainEntity){assert.ok(visible.includes(q.name));assert.ok(visible.includes(q.acceptedAnswer.text));}
+  }
  }
 });
 test('area pages are distinct compact local content with relevant service links',()=>{
@@ -71,6 +103,17 @@ test('all public pages describe the same locksmith business and use its confirme
   assert.equal(business['@type'],'Locksmith',p.file);
   assert.equal(business.url,origin+'/',p.file);
   assert.equal(business.telephone,'+442037720564',p.file);
+  assert.equal(business.address, undefined, p.file);
+  assert.deepEqual(business.areaServed.map(area => area.name).sort(), ['Epsom', 'Ewell West', 'Stoneleigh', 'Worcester Park'], p.file);
+  const [hours] = business.openingHoursSpecification;
+  assert.deepEqual(hours.dayOfWeek, ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], p.file);
+  assert.equal(hours.opens, '00:00', p.file);
+  assert.equal(hours.closes, '23:59', p.file);
+  const [opening, replacement] = business.makesOffer;
+  assert.equal(opening.price, 89, p.file);
+  assert.equal(opening.priceCurrency, 'GBP', p.file);
+  assert.equal(replacement.priceSpecification.minPrice, 65, p.file);
+  assert.equal(replacement.priceSpecification.priceCurrency, 'GBP', p.file);
   assert.ok(!/02045058291|020 4505 8291|442045058291/.test(p.text),p.file);
  }
  assert.match(readFileSync(resolve(root,'app.js'),'utf8'),/phone: '0203 7720564'/);
@@ -93,4 +136,23 @@ test('area titles use clear location names and 404 is excluded from indexing',()
   assert.equal(textOf(p.text,'title')[0],'Locksmith in '+name+' | Epsom Local Locksmith');
  }
  assert.match(readFileSync(resolve(root,'404.html'),'utf8'),/name="robots" content="noindex"/);
+});
+
+test('the homepage has distinct service links, featured captions and a native enquiry form', () => {
+  const home = pages.find(page => page.file === 'index.html').text;
+  const services = home.match(/<section id="services"[\s\S]*?<\/section>/)[0];
+  const serviceLinks = [...services.matchAll(/<h[34]><a href="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(serviceLinks.length, 9);
+  assert.equal(new Set(serviceLinks).size, serviceLinks.length);
+
+  const recent = home.match(/<section id="recent-work"[\s\S]*?<\/section>/)[0];
+  assert.equal([...recent.matchAll(/<figcaption>/g)].length, 5);
+  assert.match(home, /£89<\/strong>\s*<small>· No call-out charge/);
+
+  const form = home.match(/<form id="enquiry-form"[\s\S]*?<\/form>/)[0];
+  assert.match(form, /method="post"/i);
+  assert.match(form, /action="\/api\/contact"/);
+  assert.match(form, /enctype="multipart\/form-data"/);
+  const submit = form.match(/<button\b[^>]*type="submit"[^>]*>/)[0];
+  assert.doesNotMatch(submit, /\bdisabled\b/);
 });

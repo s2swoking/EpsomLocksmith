@@ -62,6 +62,11 @@ export function checkRobots(robots, pages) {
   }
 }
 
+function hasNoindex(response, html) {
+  return /\b(?:noindex|none)\b/i.test(response.headers.get('x-robots-tag') || '') ||
+    /<meta[^>]*name="(?:robots|googlebot|bingbot|oai-searchbot)"[^>]*content="[^"]*\b(?:noindex|none)\b/i.test(html);
+}
+
 async function main() {
   let failures = 0;
   const expected = sitemapPages(readFileSync(new URL('../dist/sitemap.xml', import.meta.url), 'utf8'));
@@ -98,27 +103,48 @@ async function main() {
       const response = await get(url);
       assert.equal(response.status, 200);
       assert.equal(response.url, url);
-      assert.ok(!/\b(?:noindex|none)\b/i.test(response.headers.get('x-robots-tag') || ''));
       assert.match(response.headers.get('content-type') || '', /text\/html/);
       const html = await response.text();
       assert.ok(html.includes(`rel="canonical" href="${url}"`));
-      assert.ok(!/<meta[^>]*name="(?:robots|googlebot|bingbot|oai-searchbot)"[^>]*content="[^"]*\b(?:noindex|none)\b/i.test(html));
+      assert.ok(!hasNoindex(response, html), 'Public page must be indexable');
     });
   }
 
-  for (const alias of ['http://epsomlocksmiths.co.uk', 'https://www.epsomlocksmiths.co.uk']) {
-    await check(alias + ' redirects to canonical homepage', async () => {
-      const first = await get(alias + '/', { redirect: 'manual' });
-      assert.ok([301, 302, 307, 308].includes(first.status));
-      const last = await get(alias + '/');
+  const www = 'https://www.epsomlocksmiths.co.uk';
+  const probe = '/faq/?check=seo&source=www';
+  await check('HTTPS www redirects permanently to the same path and query on the apex domain', async () => {
+    const first = await get(www + probe, { redirect: 'manual' });
+    assert.equal(first.status, 308);
+    assert.equal(first.headers.get('location'), origin + probe);
+  });
+
+  for (const alias of ['http://epsomlocksmiths.co.uk', 'http://www.epsomlocksmiths.co.uk']) {
+    await check(alias + ' upgrades to the HTTPS apex and preserves the path and query', async () => {
+      const first = await get(alias + probe, { redirect: 'manual' });
+      assert.ok([301, 308].includes(first.status), 'Expected a permanent HTTP-to-HTTPS redirect');
+      assert.equal(new URL(first.headers.get('location'), alias).protocol, 'https:');
+      const last = await get(alias + probe);
       assert.equal(last.status, 200);
-      assert.equal(last.url, origin + '/');
+      assert.equal(last.url, origin + probe);
+    });
+  }
+
+  for (const path of ['/staff.html', '/track.html']) {
+    await check(path + ' stays out of the search index', async () => {
+      const response = await get(origin + path);
+      assert.equal(response.status, 200);
+      const html = await response.text();
+      assert.ok(hasNoindex(response, html), 'Expected noindex');
+      assert.ok(html.includes(`rel="canonical" href="${origin + path}"`));
     });
   }
 
   await check('unknown URL returns a real HTTP 404', async () => {
     const response = await get(origin + '/seo-check-page-that-does-not-exist-20261023/');
     assert.equal(response.status, 404);
+    const html = await response.text();
+    assert.ok(hasNoindex(response, html), 'Expected the custom noindex 404 page');
+    assert.ok(html.includes(`rel="canonical" href="${origin}/404.html"`));
   });
 
   process.exitCode = failures ? 1 : 0;

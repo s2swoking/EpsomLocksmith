@@ -20,6 +20,6 @@ Run `npm test` for validation, storage-boundary and notification tests. The read
 
 Submit a clearly labelled TEST ONLY enquiry on the deployed site, then a second one with a known photo. Confirm both database records and the private object; confirm both notifications and attachment bytes in the business inbox. Test that an anonymous browser cannot retrieve the row or file. A green success message alone is insufficient proof.
 
-Each submission has a stable request ID. Retrying the same request after a timeout reuses its record; changing content requires a new ID. Per-client database throttling limits new records to five per hour. Raw IP addresses are not stored.
+The enquiry form also accepts a standard browser submission when JavaScript is off and returns an HTML confirmation or error. JavaScript submissions use a stable request ID to retry the same enquiry. The server reuses the ID for identical native submissions from the same client in the same hourly window. Per-client database throttling limits new records to five per hour. Raw IP addresses are not stored.
 
 If Gmail fails, the saved enquiry remains `notification_status = 'pending'`; no data is discarded. Repeating the same submission retries its notification without creating another record. There is no scheduled background retry in this change. SMTP acceptance is recorded separately from actual inbox delivery. Review pending records after an outage.

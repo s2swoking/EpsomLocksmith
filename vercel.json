@@ -4,5 +4,13 @@
   "buildCommand": "",
   "installCommand": "npm install --omit=dev --ignore-scripts",
   "outputDirectory": "dist",
+  "redirects": [
+    {
+      "source": "/:path((?!api(?:/|$)).*)",
+      "has": [{ "type": "host", "value": "^www\\.epsomlocksmiths\\.co\\.uk$" }],
+      "destination": "https://epsomlocksmiths.co.uk/:path",
+      "permanent": true
+    }
+  ],
   "functions": { "api/contact.mjs": { "maxDuration": 30 } }
 }

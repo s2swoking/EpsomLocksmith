@@ -24,9 +24,13 @@ function form(changes = {}) {
   Object.entries(fields).forEach(([key,value]) => data.set(key,value));
   return data;
 }
-function request(data = form(), origin = 'https://epsomlocksmiths.co.uk') {
+function request(data = form(), origin = 'https://epsomlocksmiths.co.uk', headers = {}) {
   configure();
-  return new Request(origin + '/api/contact', { method: 'POST', headers: { Origin: origin, 'x-forwarded-for': '192.0.2.1' }, body: data });
+  return new Request(origin + '/api/contact', { method: 'POST', headers: { Origin: origin, 'x-forwarded-for': '192.0.2.1', ...headers }, body: data });
+}
+function nativeRequest(data = form(), origin) {
+  data.delete('requestId');
+  return request(data, origin, { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' });
 }
 test('health checks real table and private bucket, without exposing credentials', async () => {
   configure();
@@ -57,6 +61,89 @@ test('saves an enquiry even when no Gmail credential is configured', async () =>
   const result = await POST(request());
   assert.equal(result.status, 200);
   assert.deepEqual(await result.json(), { sent: true, reference: ID, notification: 'pending' });
+});
+test('native form sends without a client id and shows a private HTML confirmation', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 1, 12, 15) });
+  const ids = [];
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, config.url + '/rest/v1/rpc/reserve_website_enquiry');
+    const body = JSON.parse(options.body);
+    assert.equal(body.p_fields.email, 'test@example.com');
+    assert.match(body.p_id, /^[a-f0-9]{8}-[a-f0-9]{4}-8[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+    ids.push(body.p_id);
+    return Response.json({ id: body.p_id, attachment_ready: true, notification_status: 'pending' });
+  };
+  const response = await POST(nativeRequest());
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type'), /^text\/html/);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('x-robots-tag'), 'noindex');
+  assert.equal(response.headers.get('vary'), 'Accept');
+  const text = await response.text();
+  assert.match(text, /<h1>Enquiry received<\/h1>/);
+  assert.match(text, /href="\/#enquiry"/);
+  assert.match(text, /href="tel:02037720564"/);
+  assert.doesNotMatch(text, /test@example\.com|WEBSITE TEST|server-secret-test-only/);
+
+  assert.equal((await POST(nativeRequest())).status, 200);
+  assert.equal(ids[0], ids[1]);
+  assert.equal((await POST(nativeRequest(form({ message: 'A different enquiry' })))).status, 200);
+  assert.notEqual(ids[1], ids[2]);
+});
+test('native form keeps origin, input, attachment and rate-limit protections', async () => {
+  let saves = 0;
+  globalThis.fetch = async () => {
+    saves++;
+    return Response.json({ error: 'RATE_LIMIT' });
+  };
+  const rejected = await POST(nativeRequest(form(), 'https://unrelated.example'));
+  assert.equal(rejected.status, 403);
+  assert.match(await rejected.text(), /Please send your enquiry from our website/);
+  const invalid = await POST(nativeRequest(form({ name: '' })));
+  assert.equal(invalid.status, 400);
+  assert.match(await invalid.text(), /Please complete all required fields/);
+  const spoofedFile = form();
+  spoofedFile.set('attachment', new Blob(['Not an image'], { type: 'image/png' }), 'photo.png');
+  const badAttachment = await POST(nativeRequest(spoofedFile));
+  assert.equal(badAttachment.status, 400);
+  assert.match(await badAttachment.text(), /This attachment does not match its file type/);
+  assert.equal(saves, 0);
+  assert.equal((await POST(nativeRequest())).status, 429);
+  assert.equal(saves, 1);
+});
+test('native form saves an attachment under its generated enquiry ID', async () => {
+  const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]);
+  const data = form();
+  data.set('attachment', new Blob([bytes], { type: 'image/png' }), 'lock.png');
+  const calls = [];
+  let id;
+  globalThis.fetch = async (url, options) => {
+    calls.push(url);
+    if (url.endsWith('reserve_website_enquiry')) {
+      const payload = JSON.parse(options.body);
+      id = payload.p_id;
+      assert.equal(payload.p_attachment.path, id + '/lock.png');
+      return Response.json({ id, attachment_ready: false, notification_status: 'pending' });
+    }
+    if (url.includes('/storage/')) {
+      assert.equal(url, config.url + '/storage/v1/object/website-enquiries/' + id + '/lock.png');
+      assert.deepEqual(options.body, bytes);
+      return Response.json({ Key: 'saved' });
+    }
+    assert.deepEqual(JSON.parse(options.body), { attachment_ready: true });
+    return new Response(null, { status: 204 });
+  };
+  const response = await POST(nativeRequest(data));
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /<h1>Enquiry received<\/h1>/);
+  assert.equal(calls.length, 3);
+});
+test('JSON posting still requires a valid client request id', async () => {
+  const data = form();
+  data.delete('requestId');
+  const response = await POST(request(data, undefined, { Accept: 'application/json' }));
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: 'Please refresh the page and try again.' });
 });
 test('never reports receipt when database rejects the save', async () => {
   globalThis.fetch = async () => new Response('secret provider detail', { status: 500 });
