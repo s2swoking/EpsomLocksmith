@@ -1,13 +1,14 @@
 'use strict';
 
-const workGrid = document.querySelector('.work-grid');
+const photoGallery = document.querySelector('.work-gallery-content, .work-grid--recent');
 const workDialog = document.querySelector('.work-dialog');
-const enlargedPhoto = workDialog.querySelector('img');
-const closePhoto = workDialog.querySelector('button');
-let openedPhoto;
 
-if (typeof workDialog.showModal === 'function') {
-  workGrid.addEventListener('click', event => {
+if (photoGallery && typeof workDialog?.showModal === 'function') {
+  const enlargedPhoto = workDialog.querySelector('img');
+  const closePhoto = workDialog.querySelector('button');
+  let openedPhoto;
+
+  photoGallery.addEventListener('click', event => {
     const photo = event.target.closest('.work-photo');
     if (!photo || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
 
