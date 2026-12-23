@@ -180,6 +180,14 @@
   line-height: 1.65;
 }
 
+.area-hero-copy .area-postcode-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #244236;
+  font-weight: 700;
+}
+
 .area-hero-photo {
   display: block;
   width: 100%;
@@ -245,6 +253,20 @@
   width: 16px;
   height: 16px;
   flex-shrink: 0;
+}
+
+.area-postcode-coverage {
+  padding-block: clamp(32px, 4.5vw, 60px);
+}
+
+.area-postcode-coverage p {
+  margin: 0;
+  line-height: 1.65;
+}
+
+.area-postcode-details {
+  display: grid;
+  gap: 12px;
 }
 
 .locksmith-feature-photo {
