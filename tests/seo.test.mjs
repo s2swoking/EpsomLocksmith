@@ -14,7 +14,7 @@ const utilityPages = ['404.html', 'staff.html', 'track.html'].map(file => ({
 const allPages = [...pages, ...utilityPages];
 const textOf=(html,tag)=>[...html.matchAll(new RegExp(`<${tag}(?: [^>]*)?>([\\s\\S]*?)</${tag}>`,'g'))].map(m=>m[1].replace(/<[^>]*>/g,''));
 test('all pages have unique metadata, one h1 and the intended indexability',()=>{
- assert.equal(pages.length,16);
+ assert.equal(pages.length,17);
  const titles=[],descriptions=[];
  for(const p of allPages){
   titles.push(textOf(p.text,'title')[0]);
