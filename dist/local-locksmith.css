@@ -83,6 +83,60 @@
   margin-bottom: clamp(18px, 2.5vw, 32px);
 }
 
+.service-quick-links {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: clamp(24px, 3vw, 36px);
+}
+
+.service-quick-links a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 58px;
+  padding: 10px 15px;
+  border: 1px solid #d8dcd4;
+  border-radius: 8px;
+  background: #f8f5ed;
+  color: #183229;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.service-quick-links a:hover {
+  border-color: #4f6256;
+  background: #f0ebdf;
+}
+
+.service-quick-links .service-quick-call {
+  justify-content: flex-start;
+  border-color: #244236;
+  background: #244236;
+  color: #fffdf8;
+}
+
+.service-quick-links .service-quick-call:hover {
+  background: #183229;
+}
+
+.service-quick-call small {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.service-quick-links svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.mobile-call-bar {
+  display: none;
+}
+
 .area-hero {
   background: linear-gradient(115deg, #edf0e8, #f8f5ed);
   border-bottom: 1px solid #ddd8c9;
@@ -341,6 +395,37 @@
 }
 
 @media (max-width: 560px) {
+  .service-quick-links {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .mobile-call-bar {
+    position: fixed;
+    z-index: 18;
+    inset: auto 0 0;
+    display: block;
+    padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+    border-top: 1px solid #ded6c6;
+    background: #f8f5ed;
+    box-shadow: 0 -4px 18px #18322915;
+  }
+
+  .home-page .mobile-call-bar .button {
+    display: flex;
+    min-height: 44px;
+    margin-inline: auto;
+    font-size: 15px;
+  }
+
+  body:has(#mobile-nav:not([hidden]), .work-dialog[open]) .mobile-call-bar {
+    display: none;
+  }
+
+  html:has(.mobile-call-bar:not([hidden])) {
+    scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+
   .area-hero .hero-actions {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));

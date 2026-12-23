@@ -42,9 +42,14 @@ if (phoneLink && business.phone) {
 
 const hero = document.querySelector('.hero');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const mobileCallBar = document.querySelector('.mobile-call-bar');
+const heroCall = mobileCallBar && hero.querySelector('.hero-actions [data-call-link]');
+const enquirySection = mobileCallBar && document.getElementById('enquiry');
+const siteHeader = mobileCallBar && document.querySelector('.header-inner');
+const mobileCallViewport = mobileCallBar && window.matchMedia('(max-width: 560px)');
 let framePending = false;
+
 function updateLockMotion() {
-  framePending = false;
   if (!hero) return;
   const bounds = hero.getBoundingClientRect();
   const progress = Math.min(1, Math.max(0, -bounds.top / bounds.height));
@@ -52,11 +57,32 @@ function updateLockMotion() {
   hero.style.setProperty('--lock-y', `${progress * 24 * amount}px`);
   hero.style.setProperty('--lock-angle', `${-7 + progress * 18 * amount}deg`);
 }
-window.addEventListener('scroll', () => {
-  if (!framePending) { framePending = true; requestAnimationFrame(updateLockMotion); }
-}, { passive: true });
+
+function updateViewport() {
+  framePending = false;
+  if (mobileCallBar) {
+    // Show the call link between the hero and enquiry section.
+    mobileCallBar.hidden = !mobileCallViewport.matches ||
+      heroCall.getBoundingClientRect().bottom > siteHeader.getBoundingClientRect().bottom ||
+      enquirySection.getBoundingClientRect().top <= window.innerHeight;
+  }
+  updateLockMotion();
+}
+
+function queueViewportUpdate() {
+  if (!framePending) {
+    framePending = true;
+    requestAnimationFrame(updateViewport);
+  }
+}
+
+window.addEventListener('scroll', queueViewportUpdate, { passive: true });
+if (mobileCallBar) {
+  window.addEventListener('resize', queueViewportUpdate);
+  window.addEventListener('pageshow', queueViewportUpdate);
+}
 reducedMotion.addEventListener('change', updateLockMotion);
-updateLockMotion();
+updateViewport();
 
 // Close disclosure menus after navigation, outside clicks or Escape.
 document.querySelectorAll('.nav-group').forEach(group => {

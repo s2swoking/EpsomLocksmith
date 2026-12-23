@@ -171,6 +171,18 @@ test('the homepage has distinct service links and a native enquiry form', () => 
   assert.doesNotMatch(submit, /\bdisabled\b/);
 });
 
+test('homepage quick links dial for urgent help and select valid enquiry services', () => {
+  const home = pages.find(page => page.file === 'index.html').text;
+  const links = home.match(/<nav class="service-quick-links"[\s\S]*?<\/nav>/)?.[0];
+  assert.ok(links);
+  assert.match(links, /href="tel:02037720564"/);
+  const enquiries = [...links.matchAll(/href="#enquiry" data-service="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(enquiries, ['Lock replacement or repair', 'Car locks or replacement keys']);
+  const select = home.match(/<select[^>]+id="enquiry-service"[\s\S]*?<\/select>/)[0];
+  for (const service of enquiries) assert.ok(select.includes(`<option>${service}</option>`), service);
+  assert.match(home, /<div class="mobile-call-bar" hidden>[\s\S]*?href="tel:02037720564"/);
+});
+
 test('the homepage and area pages feature a single work row with a before-and-after job', () => {
   const workPages = pages.filter(page => page.file === 'index.html' || page.file.startsWith('locksmith-'));
   for (const { file, text } of workPages) {
