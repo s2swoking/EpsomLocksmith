@@ -6,6 +6,8 @@ import {checkRobots, sitemapPages} from '../scripts/check-live-seo.mjs';
 const root=resolve('dist'), origin='https://epsomlocksmiths.co.uk';
 const files=['index.html',...readdirSync(root,{withFileTypes:true}).filter(d=>d.isDirectory()&&existsSync(resolve(root,d.name,'index.html'))).map(d=>d.name+'/index.html')];
 const pages=files.map(file=>({file,text:readFileSync(resolve(root,file),'utf8'),url:origin+(file==='index.html'?'/':'/'+file.replace('index.html',''))}));
+const areaNames = ['Epsom', 'Ewell West', 'Stoneleigh', 'Worcester Park'];
+const areaFiles = new Set(areaNames.map(name => 'locksmith-' + name.toLowerCase().replaceAll(' ', '-') + '/index.html'));
 const utilityPages = ['404.html', 'staff.html', 'track.html'].map(file => ({
   file,
   text: readFileSync(resolve(root, file), 'utf8'),
@@ -14,7 +16,7 @@ const utilityPages = ['404.html', 'staff.html', 'track.html'].map(file => ({
 const allPages = [...pages, ...utilityPages];
 const textOf=(html,tag)=>[...html.matchAll(new RegExp(`<${tag}(?: [^>]*)?>([\\s\\S]*?)</${tag}>`,'g'))].map(m=>m[1].replace(/<[^>]*>/g,''));
 test('all pages have unique metadata, one h1 and the intended indexability',()=>{
- assert.equal(pages.length,18);
+ assert.equal(pages.length,19);
  const titles=[],descriptions=[];
  for(const p of allPages){
   titles.push(textOf(p.text,'title')[0]);
@@ -89,7 +91,7 @@ test('structured data is valid, breadcrumbs match pages, FAQ answers match visib
  }
 });
 test('area pages keep local questions and service links without duplicating guide prices', () => {
-  const areas = pages.filter(page => page.file.startsWith('locksmith-'));
+  const areas = pages.filter(page => areaFiles.has(page.file));
   assert.equal(areas.length, 4);
   const heroDescriptions = new Set();
   for (const { file, text } of areas) {
@@ -120,7 +122,7 @@ test('all public pages describe the same locksmith business and use its confirme
   assert.equal(business.url,origin+'/',p.file);
   assert.equal(business.telephone,'+442037720564',p.file);
   assert.equal(business.address, undefined, p.file);
-  assert.deepEqual(business.areaServed.map(area => area.name).sort(), ['Epsom', 'Ewell West', 'Stoneleigh', 'Worcester Park'], p.file);
+  assert.deepEqual(business.areaServed.map(area => area.name).sort(), areaNames, p.file);
   const [hours] = business.openingHoursSpecification;
   assert.deepEqual(hours.dayOfWeek, ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], p.file);
   assert.equal(hours.opens, '00:00', p.file);
@@ -146,7 +148,7 @@ test('header and footer directly link to every service and area on all public pa
  }
 });
 test('area titles use clear location names and 404 is excluded from indexing',()=>{
- for(const name of ['Epsom','Ewell West','Worcester Park','Stoneleigh']){
+ for(const name of areaNames){
   const p=pages.find(p=>p.file==='locksmith-'+name.toLowerCase().replaceAll(' ','-')+'/index.html');
   assert.equal(textOf(p.text,'h1')[0],'Locksmith in '+name);
   assert.equal(textOf(p.text,'title')[0],'Locksmith in '+name+' | Epsom Local Locksmith');
@@ -184,7 +186,7 @@ test('homepage quick links dial for urgent help and select valid enquiry service
 });
 
 test('the homepage and area pages feature a single work row with a before-and-after job', () => {
-  const workPages = pages.filter(page => page.file === 'index.html' || page.file.startsWith('locksmith-'));
+  const workPages = pages.filter(page => page.file === 'index.html' || areaFiles.has(page.file));
   for (const { file, text } of workPages) {
     const carousel = text.match(/<section id="recent-work"[\s\S]*?<\/section>/)?.[0];
     assert.ok(carousel, file);
