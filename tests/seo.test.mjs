@@ -88,10 +88,26 @@ test('structured data is valid, breadcrumbs match pages, FAQ answers match visib
   }
  }
 });
-test('area pages are distinct compact local content with relevant service links',()=>{
- const areas=pages.filter(p=>p.file.startsWith('locksmith-'));assert.equal(areas.length,4);
- for(const p of areas){assert.ok(!/services-grid|additional-services-grid|£/.test(p.text));assert.ok(p.text.includes('/emergency-door-opening/')||p.text.includes('/lock-repairs-replacement/'));}
- for(const p of pages.filter(p=>p.text.includes('£')))assert.ok(p.text.includes('confirms the price before work starts'));
+test('area pages keep local questions and service links without duplicating guide prices', () => {
+  const areas = pages.filter(page => page.file.startsWith('locksmith-'));
+  assert.equal(areas.length, 4);
+  const heroDescriptions = new Set();
+  for (const { file, text } of areas) {
+    assert.doesNotMatch(text, /£/, file);
+    const hero = text.match(/<section class="area-hero"[\s\S]*?<\/section>/)?.[0];
+    assert.ok(hero, file);
+    heroDescriptions.add(textOf(hero, 'p')[0]);
+    const services = text.match(/<section class="section" aria-labelledby="area-services-title"[\s\S]*?<\/section>/)?.[0];
+    assert.ok(services, file);
+    const links = [...services.matchAll(/href="([^"]+)"/g)].map(match => match[1]);
+    assert.equal(new Set(links).size, 3, file);
+    assert.ok(links.includes('/emergency-door-opening/') || links.includes('/lock-repairs-replacement/'), file);
+    assert.match(text, /<section class="section area-questions"/, file);
+  }
+  assert.equal(heroDescriptions.size, areas.length);
+  for (const page of pages.filter(page => page.text.includes('£'))) {
+    assert.ok(page.text.includes('confirms the price before work starts'), page.file);
+  }
 });
 
 test('all public pages describe the same locksmith business and use its confirmed phone number',()=>{
@@ -138,15 +154,13 @@ test('area titles use clear location names and 404 is excluded from indexing',()
  assert.match(readFileSync(resolve(root,'404.html'),'utf8'),/name="robots" content="noindex"/);
 });
 
-test('the homepage has distinct service links, featured captions and a native enquiry form', () => {
+test('the homepage has distinct service links and a native enquiry form', () => {
   const home = pages.find(page => page.file === 'index.html').text;
   const services = home.match(/<section id="services"[\s\S]*?<\/section>/)[0];
   const serviceLinks = [...services.matchAll(/<h[34]><a href="([^"]+)"/g)].map(match => match[1]);
   assert.equal(serviceLinks.length, 9);
   assert.equal(new Set(serviceLinks).size, serviceLinks.length);
 
-  const recent = home.match(/<section id="recent-work"[\s\S]*?<\/section>/)[0];
-  assert.equal([...recent.matchAll(/<figcaption>/g)].length, 5);
   assert.match(home, /£89<\/strong>\s*<small>· No call-out charge/);
 
   const form = home.match(/<form id="enquiry-form"[\s\S]*?<\/form>/)[0];
@@ -155,4 +169,20 @@ test('the homepage has distinct service links, featured captions and a native en
   assert.match(form, /enctype="multipart\/form-data"/);
   const submit = form.match(/<button\b[^>]*type="submit"[^>]*>/)[0];
   assert.doesNotMatch(submit, /\bdisabled\b/);
+});
+
+test('the homepage and area pages feature a single work row with a before-and-after job', () => {
+  const workPages = pages.filter(page => page.file === 'index.html' || page.file.startsWith('locksmith-'));
+  for (const { file, text } of workPages) {
+    const carousel = text.match(/<section id="recent-work"[\s\S]*?<\/section>/)?.[0];
+    assert.ok(carousel, file);
+    assert.equal([...carousel.matchAll(/class="work-carousel-track"/g)].length, 1, file);
+    assert.equal([...carousel.matchAll(/class="work-carousel-card(?=[" ])/g)].length, 6, file);
+    assert.match(carousel, /<div class="work-carousel-pair">[\s\S]*?<figcaption>Before<\/figcaption>[\s\S]*?<figcaption>After boarding<\/figcaption>/);
+    assert.match(carousel, /href="\/our-work\/"[^>]*>View all work/);
+    assert.match(carousel, /aria-label="Previous jobs" aria-controls="recent-work-track"/);
+    assert.match(carousel, /aria-label="Next jobs" aria-controls="recent-work-track"/);
+    assert.ok(text.indexOf(carousel) < text.indexOf(file === 'index.html' ? 'id="services"' : 'id="area-services-title"'), file);
+    if (file !== 'index.html') assert.match(carousel, /Jobs from across our service area\./);
+  }
 });
